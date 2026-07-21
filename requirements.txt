@@ -1,0 +1,16 @@
+pandas
+numpy
+streamlit
+langchain-community
+sentence-transformers
+faiss-cpu
+cohere
+PyPDF2
+pypdf
+openai
+pydantic
+requests
+langchain
+langchain-core
+langchain-openai
+langchain-classic
