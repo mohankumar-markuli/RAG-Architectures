@@ -1,148 +1,283 @@
-# Standard RAG (Retrieval-Augmented Generation) Architecture
+# 🎓 Master Technical Manual: Native (Standard) RAG Architecture
 
-This document provides a comprehensive explanation of the architecture, workflow, and implementation details of **Standard RAG** as implemented in `Standard_RAG.ipynb`.
-
----
-
-## 📌 Overview
-
-**Retrieval-Augmented Generation (RAG)** is an AI framework that enhances Large Language Model (LLM) responses by retrieving relevant information from an external knowledge source before generating a response. 
-
-Standard RAG addresses two major LLM limitations:
-1. **Hallucination**: Generating incorrect or fabricated information.
-2. **Outdated Knowledge**: Models are restricted to their training cutoff date and lack access to private or fresh web documents.
+> **Module Identifier**: `01_Native_RAG`  
+> **Course / Repository**: [RAG Architectures Hub](file:///d:/GitHub/RAG-Architectures/README.md)  
+> **Role / Persona**: Senior AI Solutions Architect & Technical Trainer  
+> **Target Audience**: AI Developers, Data Scientists, and Software Engineers  
 
 ---
 
-## 🏗️ Architecture & Workflow Diagram
+## 📌 Executive Summary
 
-The Standard RAG system operates in two main phases:
-1. **Indexing Phase (Offline / Preparation Pipeline)**: Loading, chunking, embedding, and indexing documents into a vector database.
-2. **Retrieval & Generation Phase (Runtime Query Pipeline)**: Processing user query, retrieving top-k matching chunks, constructing prompt with context, and generating answer.
+Welcome to **Module 01: Native RAG**! This module serves as the foundational cornerstone of the **RAG Architectures** repository. 
 
-### Flowchart 
+Before implementing complex hybrid search, query expansion, or agentic routing, every AI engineer must master **Native (Standard) RAG**. This manual provides a complete architectural breakdown, line-by-line implementation guide, mathematical foundations of vector search, evaluation benchmarks (the RAG Triad), and troubleshooting strategies.
+
+---
+
+## 📂 1. Directory Structure & File Map
+
+Here is the blueprint of the `01_Native_RAG` directory and the exact purpose of each component:
+
+```text
+01_Native_RAG/
+├── Standard_RAG.ipynb                # 🎯 Main Training Notebook: End-to-end Standard RAG implementation
+├── OpenRouter_Langchain_chains.ipynb # 🔗 Auxiliary Notebook: OpenRouter LLM setup & LangChain chain patterns
+├── OpenRouter_API_Testing.ipynb      # 🧪 Test Suite: OpenRouter API endpoint & model verification
+├── Resume.pdf                        # 📄 Unstructured PDF Document: Used for document loading exercises
+├── faiss_index/                      # 💾 Local Vector Database: Serialized FAISS index files (index.faiss & index.pkl)
+└── explain.md                        # 📘 Technical Manual: Complete trainer documentation (This document)
+```
+
+### Component Analysis
+
+| File / Asset | Technical Description | Primary Objective |
+|---|---|---|
+| [`Standard_RAG.ipynb`](file:///d:/GitHub/RAG-Architectures/01_Native_RAG/Standard_RAG.ipynb) | End-to-end Native RAG notebook using `WebBaseLoader`, `RecursiveCharacterTextSplitter`, `HuggingFaceEmbeddings`, `FAISS`, and `create_retrieval_chain`. | Demonstrates full ingest-to-answer pipeline. |
+| [`OpenRouter_Langchain_chains.ipynb`](file:///d:/GitHub/RAG-Architectures/01_Native_RAG/OpenRouter_Langchain_chains.ipynb) | LangChain chain composition using `ChatOpenAI` pointed to OpenRouter endpoint (`openai/gpt-4o-mini`) and `StrOutputParser`. | Teaches LLM chain abstraction and prompt wiring. |
+| [`OpenRouter_API_Testing.ipynb`](file:///d:/GitHub/RAG-Architectures/01_Native_RAG/OpenRouter_API_Testing.ipynb) | API connectivity verification script. Validates API key authentication, model availability, and response latency. | Pre-flight validation before running RAG chains. |
+| [`Resume.pdf`](file:///d:/GitHub/RAG-Architectures/01_Native_RAG/Resume.pdf) | Unstructured candidate resume file. | Hands-on exercise file for PDF loader experiments (`PyPDFLoader`). |
+| [`faiss_index/`](file:///d:/GitHub/RAG-Architectures/01_Native_RAG/faiss_index) | Binary vector store containing 384-dimensional chunk embeddings indexed with FAISS. | Persistent local vector storage without re-embedding documents. |
+
+---
+
+## 💡 2. The "WHY": Business Rationale & Production Use Cases
+
+### Why Do We Need Native RAG?
+
+Standard LLMs face three major structural challenges in enterprise production:
+
+```text
+┌──────────────────────────────────────────────────────────────────────────┐
+│                           LLM ENTERPRISE LIMITS                          │
+├──────────────────────────┬───────────────────────┬───────────────────────┤
+│    1. Hallucinations     │  2. Outdated Knowledge│   3. Data Privacy     │
+│  Generating confident    │  Models are frozen at │ Proprietary data cannot│
+│  yet incorrect facts.    │  training cut-off.    │ be leaked into models.│
+└──────────────────────────┴───────────────────────┴───────────────────────┘
+                                    │
+                                    ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│                            THE RAG SOLUTION                              │
+│  1. Retrieve relevant knowledge dynamically from internal vector DB.    │
+│  2. Inject retrieved context into the LLM prompt.                        │
+│  3. Instruct model: "Answer ONLY based on the provided context."         │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+### Production Use Cases for Native RAG
+
+1. **Enterprise Knowledge Base Q&A**: Internal assistants answering employee policy questions from Confluence pages or PDF handbooks.
+2. **HR Resume Screening**: Automated matching of candidate qualifications in `Resume.pdf` against job descriptions.
+3. **Product Technical Support**: Instant question-answering over official API documentation (e.g., LangSmith docs).
+4. **Legal Contract QA**: Extracting specific clauses or compliance terms from unstructured legal contracts.
+
+---
+
+## 🏗️ 3. Architecture & Workflow Diagrams
+
+Native RAG executes in **two distinct phases**:
+1. **Indexing Phase (Offline Preparation Pipeline)**: Loading, splitting, embedding, and storing text chunks in vector DB.
+2. **Retrieval & Generation Phase (Online Runtime Pipeline)**: Processing user input, searching vector DB, augmenting prompt context, and generating response.
+
+### 3.1 Mermaid Workflow Flowchart
+
+```mermaid
+flowchart TD
+    subgraph Indexing ["1. Indexing Phase (Document Preparation)"]
+        nodeA["Web / PDF Source (docs.smith.langchain.com)"] -->|"1. Document Loader"| nodeB["Raw Text Content"]
+        nodeB -->|"2. RecursiveCharacterTextSplitter (size=1000, overlap=200)"| nodeC["Document Chunks"]
+        nodeC -->|"3. HuggingFaceEmbeddings (all-MiniLM-L6-v2)"| nodeD["Vector Embeddings (384-Dim)"]
+        nodeD -->|"4. FAISS (Cosine Distance Strategy)"| nodeE[("FAISS Vector DB (faiss_index)")]
+    end
+
+    subgraph Retrieval ["2. Retrieval & Generation Phase (Query Runtime)"]
+        nodeF["User Query (e.g., how to use langsmith?)" ] -->|"Embed Query"| nodeG["FAISS Similarity Retriever (k=3, threshold=0.4)"]
+        nodeE -.->|"Search Index"| nodeG
+        nodeG -->|"Top-k Relevant Chunks"| nodeH["Context Assembly"]
+        nodeF --> nodeH
+        nodeH -->|"Strict Grounding Prompt"| nodeI["ChatPromptTemplate"]
+        nodeI -->|"Formatted Prompt"| nodeJ["OpenRouter LLM (gpt-4o-mini)"]
+        nodeJ -->|"Output Parser"| nodeK["Final Answer"]
+    end
+```
+
+### 3.2 ASCII Text Flowchart (Fallback Visual)
 
 ```text
 ==================================================================================
                        1. INDEXING PHASE (DOCUMENT INGESTION)
 ==================================================================================
- [Web Document (URL)] 
+ [ Web Document / PDF Source ] 
          │
-         ▼  (WebBaseLoader)
- [Raw Document Text] 
+         ▼  (WebBaseLoader / PyPDFLoader)
+ [ Raw Text Content ] 
          │
-         ▼  (RecursiveCharacterTextSplitter: chunk_size=500, overlap=50)
- [Document Chunks] 
+         ▼  (RecursiveCharacterTextSplitter: chunk_size=1000, chunk_overlap=200)
+ [ Document Chunks ] 
          │
          ▼  (HuggingFaceEmbeddings: sentence-transformers/all-MiniLM-L6-v2)
- [Vector Embeddings] 
+ [ Dense Vector Embeddings (384D) ] 
          │
-         ▼  (FAISS Vector Store Indexing)
- [( FAISS Vector DB / Local Store: faiss_index )]
+         ▼  (FAISS Vector Store with Cosine Distance Strategy)
+ [( Local FAISS Storage: faiss_index/ )]
 
 ==================================================================================
                     2. RETRIEVAL & GENERATION PHASE (RUNTIME)
 ==================================================================================
- [User Question] ───────────────┐
+ [ User Question ] ───────────────┐
        │                        │
        ▼                        ▼
- [FAISS Retriever] ◄─── [( FAISS Vector DB )]
- (similarity search:            │
-  k=3, threshold=0.2)           │
+ [ FAISS Retriever ] ◄─── [( FAISS Vector DB )]
+ (Cosine similarity search:     │
+  k=3, score_threshold=0.4)     │
        │                        │
        ▼                        │
- [Top Relevant Chunks] ─────────┴──► [Context Assembly]
+ [ Top Relevant Chunks ] ───────┴──► [ Context Assembly ]
                                             │
                                             ▼
-                                   [ChatPromptTemplate]
-                                   (System Context + User Question)
+                                   [ ChatPromptTemplate ]
+                                   ("Answer ONLY based on context")
                                             │
                                             ▼
-                                   [OpenRouter LLM: gpt-4o-mini]
+                                   [ OpenRouter LLM: gpt-4o-mini ]
                                             │
                                             ▼
-                                    [Final Answer]
+                                    [ Grounded Answer ]
 ==================================================================================
 ```
 
 ---
 
-## 🔬 Detailed Step-by-Step Execution Flow
+## 🔬 4. Step-by-Step Code Implementation
 
-### 1. Document Loading
-- **Component**: `WebBaseLoader`
-- **Source**: `https://docs.smith.langchain.com/`
-- **Function**: Scrapes HTML content from the specified URL and converts it into LangChain `Document` objects containing raw text (`page_content`) and metadata (`source`, `title`, `description`).
+Here is the exact implementation breakdown from [`Standard_RAG.ipynb`](file:///d:/GitHub/RAG-Architectures/01_Native_RAG/Standard_RAG.ipynb):
 
-### 2. Document Chunking (Text Splitting)
-- **Component**: `RecursiveCharacterTextSplitter`
-- **Parameters**: `chunk_size = 500`, `chunk_overlap = 50`
-- **Function**: Breaks down large text documents into smaller chunks. 
-  - **Why split?** LLMs have context window limits, and embeddings are more precise when representing localized, focused semantic chunks rather than entire web pages.
-  - **Overlap**: Ensures semantic continuity across chunk boundaries so context is not lost mid-sentence.
+### Step 1: Environment Setup & OpenRouter LLM Initialization
+We configure OpenRouter as our unified LLM gateway to access `openai/gpt-4o-mini` with zero temperature for deterministic output generation.
 
-### 3. Embedding Generation
-- **Component**: `HuggingFaceEmbeddings` (`sentence-transformers/all-MiniLM-L6-v2`)
-- **Function**: Converts raw text chunks into high-dimensional numerical vectors (384-dimensional embeddings) that capture semantic meaning. Similar concepts reside close to each other in vector space.
+```python
+import os
+from langchain_openai import ChatOpenAI
 
-### 4. Vector Store Indexing & Storage
-- **Component**: `FAISS` (Facebook AI Similarity Search)
-- **Function**:
-  - Computes and indexes the vector representations of all document chunks.
-  - Saves vector index locally using `vector.save_local("faiss_index")` for persistent search without re-embedding documents on every run.
-
-### 5. Document Retrieval
-- **Component**: `FAISS Retriever`
-- **Configuration**:
-  - `search_type="similarity_score_threshold"`
-  - `k=3` (retrieves top 3 most relevant chunks)
-  - `score_threshold=0.2` (filters out irrelevant chunks with low similarity scores)
-- **Function**: Takes user input, converts the query to an embedding using the same HuggingFace model, and executes a cosine/L2 distance search in FAISS to find the top matching document chunks.
-
-### 6. Prompt Engineering & Augmented Generation
-- **Components**: `ChatPromptTemplate`, `create_stuff_documents_chain`, `create_retrieval_chain`, `ChatOpenAI` (OpenRouter `openai/gpt-4o-mini`)
-- **Prompt Structure**:
-  ```text
-  Answer the following question based only on the provided context, If no context, no answer:
-
-  {context}
-
-  Question: {input}
-  ```
-- **Function**: The `create_stuff_documents_chain` "stuffs" all retrieved context chunks into the `{context}` variable of the prompt template and passes it to the OpenRouter LLM (`gpt-4o-mini`), which generates a grounded answer based strictly on the retrieved documents.
+llm = ChatOpenAI(
+    model="openai/gpt-4o-mini",
+    temperature=0,
+    max_tokens=150,
+    openai_api_key=os.environ["OPENROUTER_API_KEY"],
+    base_url="https://openrouter.ai/api/v1"
+)
+```
 
 ---
 
-## 🛠️ Tech Stack & Key Libraries Used
+### Step 2: Document Ingestion
+Using `WebBaseLoader` to scrape HTML content from technical documentation:
 
-| Category | Component / Tool | Role |
-|---|---|---|
-| **Framework** | `LangChain` | RAG Pipeline Orchestration & Chains |
-| **LLM Provider** | OpenRouter (`ChatOpenAI`) | Text Generation (`openai/gpt-4o-mini`) |
-| **Loader** | `WebBaseLoader` | Scraping & loading HTML content |
-| **Text Splitter** | `RecursiveCharacterTextSplitter` | Semantic document chunking |
-| **Embedding Model** | `HuggingFaceEmbeddings` (`all-MiniLM-L6-v2`) | Text to vector representation |
-| **Vector Store** | `FAISS` | Similarity indexing & local vector storage |
+```python
+from langchain_community.document_loaders import WebBaseLoader
 
----
-
-## 🚀 Key Advantages & Trade-offs of Standard RAG
-
-### ✅ Advantages
-- **Grounded Responses**: Prevents hallucination by restricting the LLM to retrieved context.
-- **Easy Setup**: Minimal components required to achieve accurate question answering over custom data.
-- **Cost Effective**: Embeddings are computed locally via HuggingFace transformers (`all-MiniLM-L6-v2`), saving API costs.
-
-### ⚠️ Limitations (Resolved in Advanced RAG)
-- **Naive Search**: Depends purely on vector similarity (cosine / dot product); may fail if keywords differ significantly from semantic embeddings.
-- **No Query Rewriting**: Direct user input is sent to retriever without optimization or expansion.
-- **No Reranking**: All retrieved chunks are fed into context regardless of relative quality ranking.
+loader = WebBaseLoader("https://docs.smith.langchain.com/")
+docs = loader.load()
+```
 
 ---
 
-## 📊 Performance Metrics & Evaluation Framework
+### Step 3: Text Splitting (Chunking Strategy)
+Raw text must be chunked into manageable sizes. Small chunks preserve semantic focus, while chunk overlap ensures boundary context is retained across splits.
 
-To evaluate and benchmark this Standard RAG implementation, performance is measured across **three primary dimensions**: Quality (RAG Triad), Retrieval Efficiency, and System Performance.
+```python
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+text_splitter = RecursiveCharacterTextSplitter(
+    chunk_size=1000,
+    chunk_overlap=200
+)
+chunks = text_splitter.split_documents(docs)
+```
+
+---
+
+### Step 4: Embedding Generation & FAISS Cosine Indexing
+Text chunks are embedded into 384-dimensional vectors using `all-MiniLM-L6-v2`. **Crucially**, we specify `DistanceStrategy.COSINE` to ensure similarity scores are normalized in the $[0.0, 1.0]$ range:
+
+```python
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.vectorstores import FAISS
+from langchain_community.vectorstores.utils import DistanceStrategy
+
+embeddings = HuggingFaceEmbeddings(
+    model_name="sentence-transformers/all-MiniLM-L6-v2"
+)
+
+# Build FAISS store using Cosine Distance Strategy
+vector = FAISS.from_documents(
+    chunks, 
+    embeddings, 
+    distance_strategy=DistanceStrategy.COSINE
+)
+
+# Save vector database locally
+vector.save_local("faiss_index")
+```
+
+---
+
+### Step 5: Retriever Setup & RAG Chain Assembly
+We construct a retriever with a relevance score threshold and assemble the full retrieval-augmented generation chain:
+
+```python
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_classic.chains.combine_documents import create_stuff_documents_chain
+from langchain_classic.chains.retrieval import create_retrieval_chain
+
+# 1. Define Prompt Template with Grounding Rules
+prompt = ChatPromptTemplate.from_template("""
+Answer the following question based only on the provided context. If no context, state 'No answer'.
+
+Context:
+{context}
+
+Question: {input}
+""")
+
+# 2. Configure Similarity Threshold Retriever
+retriever = vector.as_retriever(
+    search_type="similarity_score_threshold",
+    search_kwargs={"k": 3, "score_threshold": 0.4}
+)
+
+# 3. Create RAG Chains
+document_chain = create_stuff_documents_chain(llm, prompt)
+retrieval_chain = create_retrieval_chain(retriever, document_chain)
+
+# 4. Invoke RAG Pipeline
+response = retrieval_chain.invoke({"input": "how can I use langsmith?"})
+print(response["answer"])
+```
+
+---
+
+## 🧮 5. Mathematical Foundation: Cosine Similarity vs. L2 Distance
+
+Vector databases compute the mathematical similarity between query vector $\vec{q}$ and document chunk vector $\vec{d}$:
+
+$$\text{Cosine Similarity} = \cos(\theta) = \frac{\vec{q} \cdot \vec{d}}{\|\vec{q}\| \|\vec{d}\|} = \frac{\sum_{i=1}^n q_i d_i}{\sqrt{\sum_{i=1}^n q_i^2} \sqrt{\sum_{i=1}^n d_i^2}}$$
+
+- **Range**: $[-1.0, 1.0]$ (or $[0.0, 1.0]$ for normalized text embeddings).
+- **Interpretation**: 
+  - $1.0$: Identical semantic meaning.
+  - $0.7 - 0.9$: High semantic relevance.
+  - $< 0.4$: Low similarity or irrelevant text.
+
+> ⚠️ **Why Euclidean ($L_2$) Distance Fails by Default in LangChain FAISS**:  
+> By default, FAISS computes squared Euclidean distance $D_{L2} = \|\vec{q} - \vec{d}\|^2$. LangChain converts $D_{L2}$ to relevance scores using $S = 1 - D_{L2}$, which often outputs **negative relevance numbers** (`-0.24`, `-0.33`). Setting `score_threshold = 0.2` on negative scores causes FAISS to discard ALL chunks! Passing `distance_strategy=DistanceStrategy.COSINE` resolves this completely.
+
+---
+
+## 📊 6. Performance Evaluation & The RAG Triad
+
+All RAG architectures in this repository are benchmarked using **The RAG Triad**:
 
 ```text
                ┌────────────────────────────────────────────────────────┐
@@ -164,148 +299,37 @@ To evaluate and benchmark this Standard RAG implementation, performance is measu
                                       (Groundedness)
 ```
 
----
-
-### 1. 🎯 Quality Metrics (The RAG Triad)
-
-| Metric | Target / Benchmark | Description | Formula / Measurement |
+| Metric | Target Benchmark | Description | Evaluation Method |
 |---|---|---|---|
-| **Context Relevance** | $> 0.80$ | Measures if the retrieved chunks are relevant to the query without containing noise or irrelevant text. | $\frac{|\text{Relevant Chunks Retained}|}{|\text{Total Retained Chunks } K|}$ |
-| **Faithfulness / Groundedness** | $> 0.90$ | Verifies if every statement in the generated answer is derived **strictly** from the context (0% hallucination). | $\frac{|\text{Statements Supported by Context}|}{|\text{Total Statements in Answer}|}$ |
-| **Answer Relevance** | $> 0.85$ | Evaluates how directly and accurately the response answers the user query. | Semantic Similarity between Query & Answer embedding |
+| **Context Relevance** | $> 0.80$ | Measures if retrieved chunks are relevant to query without noise. | $\frac{|\text{Relevant Chunks}|}{|\text{Retrieved Chunks } K|}$ |
+| **Faithfulness / Groundedness** | $> 0.90$ | Verifies answer is generated 100% from context (zero hallucination). | $\frac{|\text{Grounded Statements}|}{|\text{Total Statements in Answer}|}$ |
+| **Answer Relevance** | $> 0.85$ | Evaluates if generated response directly answers user prompt. | Semantic Similarity (Query, Answer) |
 
----
+### System Latency Profile
 
-### 2. 🔍 Retrieval Performance Metrics
-
-Based on the configuration used in `Standard_RAG.ipynb`:
-- **Retriever Setup**: `search_type="similarity_score_threshold"`, `k=3`, `score_threshold=0.2`
-- **Embedding Model**: `sentence-transformers/all-MiniLM-L6-v2` (384 Dimensions)
-
-| Retrieval Metric | Target Value | Explanation |
-|---|---|---|
-| **Score Threshold** | $\ge 0.20$ | Filters out noise chunks with low similarity scores before passing them to the LLM. |
-| **Precision @ K (P@3)** | $> 0.67$ | At least 2 out of the 3 retrieved chunks should contain direct answers or relevant evidence. |
-| **Hit Rate** | $> 90\%$ | Percentage of test queries for which at least one relevant chunk is returned in Top-K. |
-| **Mean Reciprocal Rank (MRR)** | $> 0.75$ | Evaluates how close to the top position the first relevant chunk appears. |
-
----
-
-### 3. ⚡ Latency & Efficiency Benchmarks
-
-Typical execution latencies observed for this implementation on a standard development CPU:
-
-| Component / Step | Average Latency | Bottleneck Level | Optimization Strategy |
+| Component | Average Latency | Bottleneck Level | Optimization Strategy |
 |---|---|---|---|
-| **Document Load & Split** | ~200 - 500 ms | Low (Run once) | Cache loaded documents |
-| **Embedding Generation** | ~15 - 40 ms per query | Very Low | Run locally on GPU/CPU |
-| **FAISS Vector Search** | ~1 - 5 ms | Negligible | Local in-memory index |
-| **LLM Response Time (`gpt-4o-mini`)** | ~600 - 1500 ms | **High (Primary)** | Stream tokens / Use smaller model |
-| **Total End-to-End Latency** | **~0.8s - 1.8s** | - | - |
+| **Document Load & Split** | ~200 – 500 ms | Low (Run once) | Cache loaded docs |
+| **Embedding Generation** | ~15 – 30 ms | Very Low | Run locally on GPU/CPU |
+| **FAISS Vector Search** | ~1 – 5 ms | Negligible | In-memory C++ index |
+| **OpenRouter LLM (`gpt-4o-mini`)** | ~600 – 1200 ms | **High (Primary)** | Stream tokens |
+| **Total End-to-End Latency** | **~0.7s – 1.5s** | - | - |
 
 ---
 
-### 4. 💰 Resource & Token Consumption Metrics
+## 🎓 7. Trainer's Troubleshooting & Optimization Guide
 
-- **Average Context Tokens**: ~300 - 500 tokens (3 chunks $\times$ 100-150 words)
-- **Average Prompt Tokens**: ~350 - 550 tokens
-- **Average Completion Tokens**: ~50 - 150 tokens (`max_tokens = 150`)
-- **Cost per Query (`gpt-4o-mini` via OpenRouter)**: $< \$0.0001$ per request
+### 🚀 4 Steps to Boost Relevance Scores (0.40 $\rightarrow$ 0.80+)
 
----
-
-### 🧪 How to Measure Metrics in Python
-
-You can instrument `Standard_RAG.ipynb` to measure execution latency and retrieval similarity scores using this code:
-
-```python
-import time
-
-# Measure Retrieval & Generation Latency
-start_time = time.time()
-
-query = "how can I use langsmith?"
-response = retrieval_chain.invoke({"input": query})
-
-end_time = time.time()
-total_latency = end_time - start_time
-
-print(f"⏱️ Total Execution Time: {total_latency:.3f} seconds")
-print(f"💬 Answer: {response['answer']}\n")
-
-# Evaluate Retrieval Similarity Scores
-docs_with_scores = vector.similarity_search_with_relevance_scores(
-    query, k=3, score_threshold=0.2
-)
-
-print("📊 Retrieval Similarity Score Breakdown:")
-for i, (doc, score) in enumerate(docs_with_scores, start=1):
-    print(f"  Chunk {i}: Relevance Score = {score:.4f} | Length = {len(doc.page_content)} chars")
-```
+1. **Explicit Cosine Distance**: Always use `distance_strategy=DistanceStrategy.COSINE` in FAISS.
+2. **Increase Chunk Size**: Use `chunk_size = 1000` and `chunk_overlap = 200` to preserve complete sentences.
+3. **Clean HTML Boilerplate**: Filter out short navigation/button lines (`len(line) > 30`) before chunking.
+4. **Upgrade Embeddings**: Swap `all-MiniLM-L6-v2` for top-ranked `BAAI/bge-small-en-v1.5` or `BAAI/bge-base-en-v1.5`.
 
 ---
 
-## 🚀 How to Increase Relevance Scores in `Standard_RAG.ipynb`
+## 🏋️ 8. Student Exercises & Practical Homework
 
-If your relevance scores are low (or negative like `-0.24`, causing `No relevant docs were retrieved`), implement these **4 key optimizations**:
-
-### 1. Fix FAISS Distance Strategy (Cosine vs Default $L_2$)
-> ⚠️ **Critical Bug Fix**: By default, FAISS uses Euclidean distance ($L_2$). In LangChain, raw L2 distance generates **negative relevance scores** (`-0.24`, `-0.33`), which fails `score_threshold = 0.2` and drops all context chunks!
-
-**Fix**: Explicitly specify `DistanceStrategy.COSINE` when building the vector store so scores are normalized between `0.0` and `1.0`:
-
-```python
-from langchain_community.vectorstores import FAISS
-from langchain_community.vectorstores.utils import DistanceStrategy
-
-# Use COSINE distance for normalized [0, 1] relevance scores
-vector = FAISS.from_documents(
-    chunks, 
-    embeddings, 
-    distance_strategy=DistanceStrategy.COSINE
-)
-```
-
----
-
-### 2. Optimize Text Chunking Strategy
-- **Before**: `chunk_size = 500, chunk_overlap = 50` (Chunks were too small and cut off key sentences mid-thought).
-- **Optimization**: Increase to `chunk_size = 1000, chunk_overlap = 200` to preserve complete semantic context.
-
-```python
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-
-text_splitter = RecursiveCharacterTextSplitter(
-    chunk_size=1000,
-    chunk_overlap=200
-)
-chunks = text_splitter.split_documents(docs)
-```
-
----
-
-### 3. Clean Scraped HTML Text
-Web loaders (`WebBaseLoader`) include UI boilerplate text (`"Interrupt is coming to NYC..."`, `"⌘K Ask AI"`). Stripping short noise lines increases vector purity:
-
-```python
-# Filter out short UI noise lines from docs
-for doc in docs:
-    lines = doc.page_content.split('\n')
-    cleaned_lines = [line for line in lines if len(line.strip()) > 30]
-    doc.page_content = "\n".join(cleaned_lines)
-```
-
----
-
-### 4. Upgrade Embedding Model
-Swap `all-MiniLM-L6-v2` with `BAAI/bge-small-en-v1.5` or `BAAI/bge-base-en-v1.5` (top-ranked open-source embedding models for semantic retrieval):
-
-```python
-from langchain_community.embeddings import HuggingFaceEmbeddings
-
-embeddings = HuggingFaceEmbeddings(
-    model_name="BAAI/bge-small-en-v1.5"
-)
-```
-
-
+1. **Exercise 1: PDF Resume Ingestion**: Modify `Standard_RAG.ipynb` to load `Resume.pdf` using `PyPDFLoader` from `langchain_community.document_loaders`.
+2. **Exercise 2: Relevance Threshold Experiment**: Test query performance with `score_threshold` set to `0.2`, `0.5`, and `0.8`. Observe where out-of-domain queries get correctly filtered out.
+3. **Exercise 3: Vector Store Persistence**: Restart your Python kernel and verify that loading the saved index using `FAISS.load_local("faiss_index", embeddings, allow_dangerous_deserialization=True)` works without re-ingesting documents.
